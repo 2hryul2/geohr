@@ -1,0 +1,112 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper: check if user is authenticated
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    // Helper: check if user is the document owner
+    function isOwner(uid) {
+      return isAuth() && request.auth.uid == uid;
+    }
+
+    // Helper: check if user is a manager
+    function isManager() {
+      return isAuth() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isManager == true;
+    }
+
+    // Users
+    match /users/{uid} {
+      allow read: if isAuth();
+      allow write: if isOwner(uid) || isManager();
+
+      // Attendance sub-collection
+      match /attendance/{dateId} {
+        allow read: if isOwner(uid) || isManager();
+        allow create: if isOwner(uid);
+        allow update: if isOwner(uid) || isManager();
+      }
+
+      // Notifications sub-collection
+      match /notifications/{notifId} {
+        allow read: if isOwner(uid);
+        allow update: if isOwner(uid); // mark as read
+        allow create: if true; // Cloud Functions create these
+      }
+    }
+
+    // Employee ID mapping (login lookup)
+    match /employee_id_mapping/{docId} {
+      allow read: if true; // Needed for login
+      allow write: if isManager();
+    }
+
+    // Offices
+    match /offices/{officeId} {
+      allow read: if isAuth();
+      allow write: if isManager();
+    }
+
+    // Leaves
+    match /leaves/{leaveId} {
+      allow read: if isAuth();
+      allow create: if isAuth() && request.resource.data.uid == request.auth.uid;
+      allow update: if isAuth(); // Approvers and owners can update
+    }
+
+    // Approval Requests
+    match /approval_requests/{requestId} {
+      allow read: if isAuth();
+      allow create: if isAuth() && request.resource.data.requesterId == request.auth.uid;
+      allow update: if isAuth(); // Approvers can update
+    }
+
+    // Approval Templates (admin only)
+    match /approval_templates/{templateId} {
+      allow read: if isAuth();
+      allow write: if isManager();
+    }
+
+    // Work Schedules (admin only)
+    match /work_schedules/{scheduleId} {
+      allow read: if isAuth();
+      allow write: if isManager();
+    }
+
+    // Leave Rules (admin only)
+    match /leave_rules/{ruleId} {
+      allow read: if isAuth();
+      allow write: if isManager();
+    }
+
+    // Comp Leave Requests
+    match /comp_leave_requests/{requestId} {
+      allow read: if isAuth();
+      allow create: if isAuth() && request.resource.data.uid == request.auth.uid;
+      allow update: if isAuth();
+    }
+
+    // Announcements
+    match /announcements/{announcementId} {
+      allow read: if isAuth();
+      allow create: if isManager();
+      allow update: if isAuth(); // readBy array union
+      allow delete: if isManager();
+    }
+
+    // Closing Periods (admin only)
+    match /closing_periods/{periodId} {
+      allow read: if isAuth();
+      allow write: if isManager();
+    }
+
+    // Config documents (admin only)
+    match /config/{docId} {
+      allow read: if isAuth();
+      allow write: if isManager();
+    }
+  }
+}
