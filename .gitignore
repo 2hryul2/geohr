@@ -46,6 +46,7 @@ app.*.map.json
 
 # Firebase / Node
 Cloud/functions/node_modules/
+test-rules/node_modules/
 Cloud/functions/lib/
 firebase-debug.log
 firebase-debug.*.log
@@ -57,3 +58,10 @@ firebase-debug.*.log
 
 # Claude
 .claude/
+
+# Three Man Team - agent working files
+ARCHITECT.md
+BUILDER.md
+REVIEWER.md
+new-setup.md
+handoff/

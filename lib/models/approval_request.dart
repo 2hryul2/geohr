@@ -61,6 +61,7 @@ class ApprovalRequest {
         'reason': reason,
         'status': status.value,
         'approvalChain': approvalChain.map((e) => e.toJson()).toList(),
+        'approverUids': approvalChain.map((e) => e.approverUid).toList(),
         'createdAt': Timestamp.fromDate(createdAt),
       };
 

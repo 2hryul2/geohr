@@ -41,6 +41,7 @@ class LeaveRepository {
       'isWithdrawn': false,
       'days': days,
       'approvalChain': approvalChain.map((e) => e.toJson()).toList(),
+      'approverUids': approvalChain.map((e) => e.approverUid).toList(),
     });
     return docRef.id;
   }

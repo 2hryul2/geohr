@@ -2,108 +2,136 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper: check if user is authenticated
+    // ── Helper Functions ──
+
     function isAuth() {
       return request.auth != null;
     }
 
-    // Helper: check if user is the document owner
     function isOwner(uid) {
       return isAuth() && request.auth.uid == uid;
     }
 
-    // Helper: check if user is a manager
     function isManager() {
       return isAuth() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isManager == true;
     }
 
-    // Users
+    // Returns true if only the specified fields were changed
+    function onlyChanges(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    // ── Users ──
     match /users/{uid} {
-      allow read: if isAuth();
+      allow get: if isAuth();
+      allow list: if isManager();
       allow write: if isOwner(uid) || isManager();
 
-      // Attendance sub-collection
       match /attendance/{dateId} {
         allow read: if isOwner(uid) || isManager();
         allow create: if isOwner(uid);
         allow update: if isOwner(uid) || isManager();
       }
 
-      // Notifications sub-collection
       match /notifications/{notifId} {
         allow read: if isOwner(uid);
-        allow update: if isOwner(uid); // mark as read
-        allow create: if true; // Cloud Functions create these
+        allow update: if isOwner(uid);
+        allow create: if false; // Cloud Functions (admin SDK) only
       }
     }
 
-    // Employee ID mapping (login lookup)
+    // ── Employee ID Mapping ──
     match /employee_id_mapping/{docId} {
-      allow read: if true; // Needed for login
+      allow get: if true;    // Login lookup (single doc)
+      allow list: if false;  // Block enumeration
       allow write: if isManager();
     }
 
-    // Offices
+    // ── Offices ──
     match /offices/{officeId} {
       allow read: if isAuth();
       allow write: if isManager();
     }
 
-    // Leaves
+    // ── Leaves ──
     match /leaves/{leaveId} {
       allow read: if isAuth();
       allow create: if isAuth() && request.resource.data.uid == request.auth.uid;
-      allow update: if isAuth(); // Approvers and owners can update
+      allow update: if
+        // Owner: withdraw only
+        (isAuth() && resource.data.uid == request.auth.uid
+          && onlyChanges(['isWithdrawn'])
+          && request.resource.data.isWithdrawn == true)
+        // Approver: update chain and status only
+        || (isAuth() && request.auth.uid in resource.data.approverUids
+            && onlyChanges(['approvalChain', 'status']));
     }
 
-    // Approval Requests
+    // ── Approval Requests ──
     match /approval_requests/{requestId} {
       allow read: if isAuth();
       allow create: if isAuth() && request.resource.data.requesterId == request.auth.uid;
-      allow update: if isAuth(); // Approvers can update
+      allow update: if
+        // Requester: withdraw only
+        (isAuth() && resource.data.requesterId == request.auth.uid
+          && onlyChanges(['status'])
+          && request.resource.data.status == 'withdrawn')
+        // Approver: update chain and status only
+        || (isAuth() && request.auth.uid in resource.data.approverUids
+            && onlyChanges(['approvalChain', 'status']));
     }
 
-    // Approval Templates (admin only)
+    // ── Approval Templates (admin only) ──
     match /approval_templates/{templateId} {
       allow read: if isAuth();
       allow write: if isManager();
     }
 
-    // Work Schedules (admin only)
+    // ── Work Schedules (admin only) ──
     match /work_schedules/{scheduleId} {
       allow read: if isAuth();
       allow write: if isManager();
     }
 
-    // Leave Rules (admin only)
+    // ── Leave Rules (admin only) ──
     match /leave_rules/{ruleId} {
       allow read: if isAuth();
       allow write: if isManager();
     }
 
-    // Comp Leave Requests
+    // ── Comp Leave Requests ──
     match /comp_leave_requests/{requestId} {
       allow read: if isAuth();
       allow create: if isAuth() && request.resource.data.uid == request.auth.uid;
-      allow update: if isAuth();
+      allow update: if
+        // Owner: withdraw only
+        (isAuth() && resource.data.uid == request.auth.uid
+          && onlyChanges(['status'])
+          && request.resource.data.status == 'withdrawn')
+        // Manager: status change only
+        || (isManager() && onlyChanges(['status']));
     }
 
-    // Announcements
+    // ── Announcements ──
     match /announcements/{announcementId} {
       allow read: if isAuth();
       allow create: if isManager();
-      allow update: if isAuth(); // readBy array union
+      allow update: if isManager()
+        || (isAuth()
+            && onlyChanges(['readBy'])
+            && request.resource.data.readBy.hasAll(resource.data.readBy));
       allow delete: if isManager();
     }
 
-    // Closing Periods (admin only)
+    // ── Closing Periods (admin only) ──
     match /closing_periods/{periodId} {
       allow read: if isAuth();
       allow write: if isManager();
     }
 
-    // Config documents (admin only)
+    // ── Config (admin only) ──
     match /config/{docId} {
       allow read: if isAuth();
       allow write: if isManager();
